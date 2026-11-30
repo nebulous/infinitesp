@@ -147,13 +147,13 @@ user's preferred display unit.
 | Key | Description |
 |---|---|
 | `zone` | 1-8, required. |
-| opt-out flags | `temperature`, `humidity`, `occupancy`, `zone_name`, `hold_state`, `comfort_profile`, `fan_mode`, `damper`, `hold_until`, `hold_minutes`. All default `true`; set `false` to drop that generated entity for this zone. |
+| opt-out flags | `temperature`, `humidity`, `occupancy`, `zone_name`, `hold_state`, `comfort_profile`, `fan_mode`, `damper`, `hold_until`, `hold_minutes`, `away`. All default `true`; set `false` to drop that generated entity for this zone. |
 
 ## Generated entity surface
 
 Per zone (from each climate block): temperature and humidity sensors, occupancy binary
 sensor, zone name and hold state text sensors, comfort profile text sensor, fan mode
-select, damper cover, hold-until time entity, hold-minutes number.
+select, damper cover, hold-until time entity, hold-minutes number, Away switch.
 
 System-wide core: bus status, electric heat, compressor running binary sensors. Outdoor
 temperature, blower RPM, airflow CFM, vacation min/max, ODU outdoor temp, ODU coil temp,
@@ -262,6 +262,19 @@ corrupt them.
 | `idu_humidifier` | - | conditional | Commanded humidifier call from the tstat-to-IDU 0307 write (byte 0). Publishes the COMMAND, not the relay state (on furnace families that never serve 0307, no actual-state signal exists on the bus). Enable when a humidifier is installed. The call engages only when measured RH is 2-4 points below target (thermostat deadband). |
 | `occupancy` | yes | per-zone | Thermostat occupied/away schedule state, not motion. |
 | `active_fault` | - | manual | Deprecated, publishes nothing. No fault liveness exists on the bus. |
+
+## Switch types
+
+| Type | Zone | Generation | Notes |
+|---|---|---|---|
+| `away` | yes | per-zone | The thermostat's own Away state for the zone: sets or clears the zone's bit in 3B02 byte 21, the bit `occupancy` reads. On: the wall control shows Away and runs the zone's Away comfort row. Off: the zone returns to its schedule, or to Home when scheduling is off. Follows an Away set at the wall control. Not the climate `away` preset, which is a hold at the Away row's numbers. Verified on zones 1 and 2 of an Evolution Connex (issue #67); zones 3-8 untested. |
+
+The write is a solo 3B02 with change flag `0x0008`. Its first payload byte selects the
+zone: zone 1 is `0x00`, zone 2 is `0x01`. With `0x02` or `0x03` in that byte the
+thermostat ACKs the frame and leaves zone 2 alone, and with `0x00` only zone 1 ever
+responds. Zones 3-8 are untested: a two-zone system cannot tell a zero-based index
+(zone 4 is `0x03`) from a shifted bit (zone 4 is `0x04`). The firmware sends zone minus
+one, which is what real-SAM captures in infinitude show.
 
 ## Text sensor types
 

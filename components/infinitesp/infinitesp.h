@@ -348,6 +348,7 @@ static const uint8_t REG3B02_SIZE = 29;
 
 // 3B02 change-flag word (BE16 at register offsets 1-2): which fields the
 // thermostat adopts from a write
+static const uint16_t CHANGE_UNOCCUPIED = 0x008;
 static const uint16_t CHANGE_WEEKDAY = 0x080;
 static const uint16_t CHANGE_MINUTES = 0x100;
 static const uint16_t CHANGE_DISPLAYED_ZONE = 0x200;
@@ -800,6 +801,21 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   // tstat tested; adoption is generation-dependent (UIZ/UID family yes, newer
   // ITC touch units ignore it). Issue #37, verified 2026-09-20.
   void set_displayed_zone(uint8_t zone);
+
+  // Puts one zone in the thermostat's Away state (or releases it): sets or
+  // clears that zone's bit in SAM 3B02 byte 21 (zones_unoccupied), written
+  // with CHANGE_UNOCCUPIED. The wall control shows Away for the zone and
+  // runs it at its Away comfort row; releasing returns it to whatever it
+  // would otherwise be doing (schedule, or Home when scheduling is off).
+  // The write's FIRST payload byte selects the zone: zone 1 -> 0x00, zone 2
+  // -> 0x01. With 0x02 or 0x03 there the same frame is ACKed and zone 2's
+  // bit is ignored, and with 0x00 only zone 1 ever responds. Issue #67,
+  // verified both directions on a two-zone Evolution Connex 2026-11-30.
+  // Zones 3-8 are NOT verified: two zones cannot tell a zero-based index
+  // (zone 4 -> 0x03) from a shifted bit (zone 4 -> 0x04). This sends
+  // zone - 1, the reading infinitude's real-SAM captures support and the
+  // one the 3B03 setpoint writes here already use.
+  void set_zone_unoccupied(uint8_t zone, bool unoccupied);
 
   // Sets the thermostat's displayed clock: SAM 3B02 byte 25 weekday (0=Sunday)
   // and bytes 26..27 minutes-since-midnight BE16, written with the matching
