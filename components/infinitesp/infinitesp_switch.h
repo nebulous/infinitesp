@@ -29,7 +29,10 @@ class InfinitESPSwitch : public switch_::Switch, public InfinitESPEntity {
 
  protected:
   bool read_bit_(bool &unoccupied) const;
-  uint32_t readback_holdoff_ms_{0};
+  // Readback holdoff after a set: a pending flag plus the time of the set,
+  // compared by elapsed time so it stays correct across a millis() rollover.
+  bool readback_pending_{false};
+  uint32_t set_ms_{0};
 };
 
 }  // namespace infinitesp

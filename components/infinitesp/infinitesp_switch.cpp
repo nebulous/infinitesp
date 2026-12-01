@@ -5,6 +5,8 @@
 namespace esphome {
 namespace infinitesp {
 
+static const uint32_t READBACK_HOLDOFF_MS = 20000;
+
 bool InfinitESPSwitch::read_bit_(bool &unoccupied) const {
   if (zone_ < 1 || zone_ > 8)
     return false;
@@ -30,7 +32,8 @@ void InfinitESPSwitch::write_state(bool state) {
     return;
   }
   ESP_LOGD("InfinitESP", "Zone %u away set %s", zone_, ONOFF(state));
-  this->readback_holdoff_ms_ = millis() + 20000;
+  this->set_ms_ = millis();
+  this->readback_pending_ = true;
   parent_->set_zone_unoccupied(zone_, state);
   this->publish_state(state);
 }
@@ -40,8 +43,11 @@ void InfinitESPSwitch::write_state(bool state) {
 void InfinitESPSwitch::on_register_update(uint8_t device_addr, uint16_t register_key) {
   if (register_key != REG_SAM_STATE)
     return;
-  if (millis() < this->readback_holdoff_ms_)
-    return;  // a set is settling; don't fight the UI value
+  if (this->readback_pending_) {
+    if ((uint32_t) (millis() - this->set_ms_) < READBACK_HOLDOFF_MS)
+      return;  // a set is settling; don't fight the UI value
+    this->readback_pending_ = false;
+  }
   bool unoccupied = false;
   if (!this->read_bit_(unoccupied))
     return;
