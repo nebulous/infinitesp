@@ -15,7 +15,7 @@ from yaml-declared ones in generated code and the native API.
 import itertools
 
 from esphome import config_validation as cv
-from esphome.const import CONF_NAME
+from esphome.const import CONF_MQTT_ID, CONF_NAME
 from esphome.core import CORE
 
 from . import sensor as _sensor_platform
@@ -268,7 +268,7 @@ async def _spawn(domain, stype, zone, cfg):
     # Same for the anonymous mqtt_id ESPHome adds to every entity when mqtt:
     # is configured: give it a name and register it, or register_mqtt_component
     # fails ("Component ID  was not declared to inherit from Component").
-    mqtt_id = cfg.get("mqtt_id")
+    mqtt_id = cfg.get(CONF_MQTT_ID)
     if mqtt_id is not None and not mqtt_id.id:
         mqtt_id.id = f"{id_obj.id}_mqtt"
         CORE.component_ids.add(mqtt_id.id)
