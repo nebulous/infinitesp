@@ -91,6 +91,8 @@ Z1FAN!AUTO           # Set zone 1 fan mode
 Z1HOLD!120           # Hold zone 1 for 120 minutes
 Z1HOLD!on            # Permanent hold
 Z1HOLD!off           # Cancel hold, resume schedule
+Z2UNOCC!on           # Put zone 2 in Away (the wall control shows Away)
+Z2UNOCC!off          # Release zone 2 from Away
 ```
 
 Every hold write (any surface: this port, the hold-minutes/hold-until

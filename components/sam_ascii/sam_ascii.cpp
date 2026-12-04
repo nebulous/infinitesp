@@ -255,7 +255,7 @@ void SamAsciiComponent::process_line_(const std::string &line) {
     respond_(prefix, "ZONE: Z#RT Z#RH Z#HTSP Z#CLSP Z#FAN Z#HOLD Z#UNOCC Z#RHTG Z#OVR Z#OTMR Z#NAME");
     respond_(prefix, "ACCESSORY: FILTRLVL UVLVL HUMLVL VENTLVL FILTRRMD UVRMD HUMRMD VENTRMD");
     respond_(prefix, "VACATION: VACAT VACDAYS VACHOURS VACMINT VACMAXT VACMINH VACMAXH VACFAN  CONFIG: CFGDEAD CFGCPH CFGPER CFGPGM DEALER DEALERPH");
-    respond_(prefix, "SET: MODE!<mode> Z#HTSP!<temp> Z#CLSP!<temp> Z#FAN!<mode> Z#HOLD!<on|off|minutes> VACDAYS!<days> VACHOURS!<hours> VACMINT!<temp> VACMAXT!<temp> VACFAN!<mode>");
+    respond_(prefix, "SET: MODE!<mode> Z#HTSP!<temp> Z#CLSP!<temp> Z#FAN!<mode> Z#HOLD!<on|off|minutes> Z#UNOCC!<on|off> VACDAYS!<days> VACHOURS!<hours> VACMINT!<temp> VACMAXT!<temp> VACFAN!<mode>");
     respond_(prefix, "CLOCK: TIME!<HH:MM A/P | YYYY-MM-DDTHH:MM | NOW> DAY!<0-6>  (NOW = ESPHome time source; one 3B02 write; no auto-sync)");
     respond_(prefix, "BUS: SCAN?[ ALL|addr] REG?[ addr] reg | table row REG![ addr] reg hexrow  (frames from bus address 0x93; REG! needs raw_writes)");
     return;
@@ -405,6 +405,16 @@ void SamAsciiComponent::process_line_(const std::string &line) {
         if (minutes <= 0) { respond_nak_(prefix, "VAL"); return; }
         parent_->set_zone_hold(zone, (uint16_t) minutes, "ascii");
       }
+      respond_(prefix, "ACK");
+      return;
+    }
+
+    // Z#UNOCC!ON|OFF: the zone's own Away state (3B02 byte 21), as in the
+    // vendor SAM01 grammar. Issue #67.
+    if (write_cmd == "UNOCC") {
+      if (write_val != "ON" && write_val != "OFF") { respond_nak_(prefix, "VAL"); return; }
+      ESP_LOGI(TAG, "ASCII Z%uUNOCC!%s", zone, write_val.c_str());
+      parent_->set_zone_unoccupied(zone, write_val == "ON");
       respond_(prefix, "ACK");
       return;
     }

@@ -45,6 +45,7 @@ PER_ZONE_ENTITIES = [
     {"domain": "cover", "type": None, "label": "Damper", "flag": "damper"},
     {"domain": "datetime", "type": None, "label": "Hold Until", "flag": "hold_until"},
     {"domain": "number", "type": "hold_minutes", "label": "Hold Minutes", "flag": "hold_minutes"},
+    {"domain": "switch", "type": "away", "label": "Away", "flag": "away"},
 ]
 
 # System-wide, always spawned.
@@ -149,6 +150,8 @@ _ZONE_SCOPED = {
     # "hold_minutes" into validated configs, and _explicit reads the
     # validated value — both sides must spell it the same way.
     "number": {"hold_minutes"},
+    # Same reason as number: the switch schema fills a default "away".
+    "switch": {"away"},
 }
 
 # Variant types: one entity per device class, fourth tuple element in the
@@ -336,7 +339,7 @@ async def spawn_zone_entities(climate_config):
         }
         if comp["type"] is not None:
             cfg["type"] = comp["type"]
-        if comp["domain"] in ("sensor", "binary_sensor", "text_sensor", "select", "cover", "datetime", "number"):
+        if comp["domain"] in ("sensor", "binary_sensor", "text_sensor", "select", "cover", "datetime", "number", "switch"):
             cfg[CONF_ZONE] = zone
         if comp["domain"] == "cover":
             cfg["device_class"] = "damper"

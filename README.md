@@ -16,6 +16,7 @@ InfinitESP speaks the Carrier ABCD bus protocol and registers as a SAM (address 
 | **Covers** | Per-zone damper position (0–100%) from the zone controller (either an emulated or a real physical zone controller) |
 | **Sensors** | Zone temperature, zone humidity, outdoor air temp, blower RPM, airflow CFM, compressor RPM, ODU demand/stage/modulation, expansion valve position, superheat/subcooling targets & actuals, ODU temperatures (outdoor/coil/suction/discharge) plus suction superheat, vacation min/max temps |
 | **Binary Sensors** | Bus online/offline status, compressor running, electric heat active, humidifier call (commanded), per-zone occupancy (active_fault deprecated) |
+| **Switches** | Per-zone Away (the thermostat's own Away state for the zone) |
 | **Selects** | System mode (heat/cool/auto/off; emergency heat/heat pump behind an experimental flag), per-zone fan speed (auto/low/med/high) |
 | **Text Sensors** | Zone names, hold state, thermostat WiFi SSID/hostname/MAC, proxy server, dealer info, comfort profile dump |
 
@@ -190,7 +191,7 @@ Full type-by-type reference for every hub option and entity type: [docs/entity-r
 
 Each zone's sensors and controls, plus the system-wide entities, are generated automatically from the `climate:` blocks you declare. You only need to declare them if you want to change defaults.
 
-- **Per zone** (from each climate block): temperature, humidity, occupancy, zone name, hold state, comfort profile, fan mode select, hold-until time, hold-minutes number, and the damper cover (generated on every zone; it publishes only when a zone controller is on the bus, see [Covers](#covers)).
+- **Per zone** (from each climate block): temperature, humidity, occupancy, zone name, hold state, comfort profile, fan mode select, hold-until time, hold-minutes number, Away switch, and the damper cover (generated on every zone; it publishes only when a zone controller is on the bus, see [Covers](#covers)).
   - **Zone temperature sourcing**: when the control serves register 3D02 (raw zone temps at 1/16 °F), the zone temperature sensor and the climate entity's current temperature use those values instead of the 3B02 bytes, which the thermostat quantizes to whole degrees in its display unit (the cause of whole-degree °C staircases while the cloud app shows 0.5 °C steps). Controls that refuse 3D02 (the touch-generation line, our SYSTXCCITC01 among them) keep the 3B02 values; InfinitESP probes 3D02 in its slow register rotation and stops asking after five unanswered reads, visible in `REPORT?`. The first served reply logs the per-zone flag bytes (the register also carries a smoothed display byte and per-zone flags, undecoded). Zone temperatures can sit up to ~10 minutes behind the instant reading on multi-zone systems (the rotation visits each register in turn); the resolution gain dominates that lag.
 - **System-wide**: outdoor temperature, blower RPM, airflow, IDU heat stage, duct static pressure, accessory life levels (filter, UV lamp, humidifier pad, ventilator filter), compressor running, bus status, ODU temperature/stage sensors, vacation setpoints, vacation duration (number, see below), heat source (furnace / heat_pump / electric / none), fault history and fault timestamp. The deprecated `electric_heat` binary sensor no longer publishes (0316[0] is the source-blind IDU heat stage; use `idu_heat_stage` + `heat_source`).
   - **Duct static pressure unit**: the entity publishes inH₂O natively, but HA displays pressure in your unit system's default (psi on US-customary installs). Pick a different unit in the entity's settings dialog if you prefer.
@@ -411,6 +412,19 @@ binary_sensor:
     type: occupancy        # per-zone: occupied vs the thermostat's away state (not motion)
     zone: 1
 ```
+
+### Switches
+
+```yaml
+switch:
+  - platform: infinitesp
+    infinitesp_id: infinitesp_hub
+    name: "Zone 2 Away"
+    type: away             # per-zone: the thermostat's own Away state
+    zone: 2
+```
+
+Turning it on puts that zone in Away at the thermostat: the wall control shows Away and runs the zone at its Away comfort settings. Turning it off releases the zone to whatever it would otherwise be doing (its schedule, or Home when scheduling is off). It is the writable side of the per-zone `occupancy` binary sensor and follows an Away set at the wall control. It differs from the climate's `away` preset, which holds the zone at the Away settings' numbers and shows on the wall control as a hold. Verified on zones 1 and 2 of an Evolution Connex (issue #67); zones 3-8 and other control generations are untested and may ACK the write and ignore it.
 
 ### Selects
 
