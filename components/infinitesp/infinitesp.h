@@ -627,6 +627,13 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
     }
     return -1;
   }
+  // Same decoders, for the stage-0 path (issue #69). Returns 1 heating /
+  // 2 cooling only when the serving IDU register is younger than max_age_ms
+  // and, with not_before_ms != 0, was stored at or after not_before_ms.
+  // Otherwise -1: a last-known stage from a silent IDU, or one sampled before
+  // the thermostat dropped its stage nibble, is no evidence the equipment is
+  // still running.
+  int8_t equipment_direction_since_(uint32_t not_before_ms, uint32_t max_age_ms) const;
   // Same for ODU registers (class 5; first matching node wins - installs
   // with a second class-5 node like the 0x5F refrig board return whichever
   // serves the key, which in practice is the commissioned ODU).

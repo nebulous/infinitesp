@@ -26,6 +26,12 @@ static const uint32_t PENDING_SETPOINT_WINDOW_MS = 8000;
 // AUTO-direction nibble (stage>0 on variable-speed gear) would otherwise
 // revert a just-commanded heat/cool via the mode-trust branch.
 static const uint32_t PENDING_MODE_WINDOW_MS = 8000;
+// How long IDU equipment evidence may drive the action without a positive
+// thermostat stage nibble (ms). Issue #69. About five IDU 0316 polls on our
+// rig (11 s cadence) and fifteen on the reporter's UID01 (4 s). Bounds how
+// long a last-known heat stage from an IDU that stopped answering can hold
+// heating.
+static const uint32_t IDU_EVIDENCE_FRESH_MS = 60000;
 
 class InfinitESPClimate : public climate::Climate, public InfinitESPEntity {
  public:
@@ -38,6 +44,9 @@ class InfinitESPClimate : public climate::Climate, public InfinitESPEntity {
   // Recompute climate action from cached stage/mode + current damper state.
   // Returns true if this->action changed.
   bool compute_action_();
+  // Cache the 3B02 stage nibble and stamp the moment it last went from
+  // nonzero to zero, the bar that evidence-only heating must postdate (#69).
+  void note_stage_(uint8_t stage);
 
   // Hold state readback (for text_sensor display)
   uint16_t get_hold_duration() const { return hold_duration_; }
@@ -48,6 +57,8 @@ class InfinitESPClimate : public climate::Climate, public InfinitESPEntity {
   climate::ClimateAction current_action_{climate::CLIMATE_ACTION_OFF};
   uint8_t last_stage_{0};   // last stage nibble from 3B02 stagmode
   uint8_t last_mode_{0};    // last mode nibble from 3B02 stagmode (direction when stage>0)
+  uint32_t stage_zero_ms_{0};  // millis() at the last nonzero->0 stage edge, 0 = none since boot
+  bool bus_state_seen_{false};  // this zone has taken a 3B02 update (is in the active-zones mask) since boot
   uint8_t heat_sp_{68};
   uint8_t cool_sp_{76};
   uint8_t fan_mode_{0};

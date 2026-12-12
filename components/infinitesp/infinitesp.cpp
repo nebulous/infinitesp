@@ -2012,6 +2012,34 @@ const std::vector<uint8_t> *InfinitESPComponent::get_idu_register(uint16_t key) 
   return nullptr;
 }
 
+int8_t InfinitESPComponent::equipment_direction_since_(uint32_t not_before_ms, uint32_t max_age_ms) const {
+  for (const auto &dev : device_registers_) {
+    if (!is_idu_addr_(dev.first))
+      continue;
+    auto it = dev.second.find(REG_IDU_CONFIG);
+    if (it == dev.second.end() || it->second.empty())
+      continue;
+    auto last_it = register_last_ms_.find(dev.first);
+    if (last_it == register_last_ms_.end())
+      continue;
+    auto ts_it = last_it->second.find(REG_IDU_CONFIG);
+    if (ts_it == last_it->second.end())
+      continue;
+    const uint32_t sample_ms = ts_it->second;
+    // Elapsed-time subtraction: rollover-safe.
+    if ((uint32_t) (millis() - sample_ms) > max_age_ms)
+      continue;
+    if (not_before_ms != 0 && (int32_t) (sample_ms - not_before_ms) < 0)
+      continue;
+    if (idu_electric_heat_(it->second))
+      return 1;
+    if (idu_cooling_(it->second))
+      return 2;
+    return -1;
+  }
+  return -1;
+}
+
 bool InfinitESPComponent::idu_humidifier_call(bool &fresh) const {
   // Freshest of two sources. The captured write (dedicated members) exists on
   // every family — the tstat writes 0307 at a ~10 s standing cadence in all

@@ -270,6 +270,16 @@ void InfinitESPClimate::set_pending_setpoint_(uint8_t heat, uint8_t cool) {
            zone_, heat, cool, PENDING_SETPOINT_WINDOW_MS);
 }
 
+void InfinitESPClimate::note_stage_(uint8_t stage) {
+  // Bar for evidence-only heating (issue #69): the moment the stage nibble
+  // last went from nonzero to zero. It stays 0 until the first such edge
+  // since boot, so a boot into a call the thermostat reports at stage 0 can
+  // still follow the equipment.
+  if (stage == 0 && last_stage_ != 0)
+    stage_zero_ms_ = millis();
+  last_stage_ = stage;
+}
+
 bool InfinitESPClimate::compute_action_() {
   // stage>0 means the system has active demand (Carrier SAM spec). Gate
   // per-zone on the damper: a closed damper means this zone isn't receiving
@@ -278,10 +288,25 @@ bool InfinitESPClimate::compute_action_() {
   // the system 1:1).
   //
   // Direction (layered design):
-  //  1. mode nibble HEAT/COOL/EHEAT → trust it. This covers furnace heating
+  //  0. stage 0 + fresh IDU equipment evidence (issue #69). Some controls drop
+  //     the stage nibble mid-call while the equipment keeps running: a UID01
+  //     (CESR131339-16) serves 0x20 at call start and 0x00 a minute in, with
+  //     the furnace on low fire for nine more minutes, so the nibble alone
+  //     showed idle for 80% of low-stage heat. The IDU's own 0316 heat stage /
+  //     cooling flag fills that gap, under two guards: the sample must be
+  //     younger than IDU_EVIDENCE_FRESH_MS, and it must postdate the nibble's
+  //     last nonzero-to-zero edge (stage_zero_ms_). The bar keeps a normal
+  //     call ending in idle at once: the thermostat drops the nibble when the
+  //     call ends, and the previous 0316 sample can still show a live burner
+  //     for up to one IDU poll. A control that drops the nibble mid-call shows
+  //     idle for at most that one poll, then follows the equipment. Only for a
+  //     zone the thermostat actually reports: one outside 3B02's active-zones
+  //     mask never updates its cached nibble, and would otherwise show heating
+  //     whenever the furnace fires.
+  //  1. stage>0, mode nibble HEAT/COOL/EHEAT → trust it. This covers furnace heating
   //     (a gas furnace is conventional 2-stage → nibble flips to HEAT during
   //     active heat). No inference needed.
-  //  2. mode nibble AUTO → IDU equipment evidence (0316 heat/cool bytes)
+  //  2. stage>0, mode nibble AUTO → IDU equipment evidence (0316 heat/cool bytes)
   //     resolves the direction when present (#51); otherwise infer from THIS
   //     zone's demand vs its own setpoints (temp > cool_sp → COOLING,
   //     temp < heat_sp → HEATING). Uses the same inputs the thermostat uses;
@@ -290,6 +315,14 @@ bool InfinitESPClimate::compute_action_() {
   //     resolves the old "always IDLE" bug.
   //  3. else (deadband) → IDLE. Never guess.
   climate::ClimateAction action = climate::CLIMATE_ACTION_IDLE;
+  // Layer 0: the nibble is silent, so only the equipment can speak (#69).
+  if (last_stage_ == 0 && bus_state_seen_ && parent_->zone_damper_open(zone_)) {
+    int8_t dir = parent_->equipment_direction_since_(stage_zero_ms_, IDU_EVIDENCE_FRESH_MS);
+    if (dir == 1)
+      action = climate::CLIMATE_ACTION_HEATING;
+    else if (dir == 2)
+      action = climate::CLIMATE_ACTION_COOLING;
+  }
   if (last_stage_ > 0 && parent_->zone_damper_open(zone_)) {
     switch (last_mode_) {
       case SYSMODE_HEAT:  action = climate::CLIMATE_ACTION_HEATING; break;
@@ -368,6 +401,7 @@ void InfinitESPClimate::on_register_update(uint8_t device_addr, uint16_t registe
       uint8_t active = data->at(REG3B02_ACTIVE_ZONES);
       if (!(active & (1 << idx)))
         return;
+      bus_state_seen_ = true;
 
       float temp_bus = (float)data->at(REG3B02_TEMPS + idx);
       float temp = parent_->bus_temp_to_celsius(temp_bus);
@@ -389,8 +423,9 @@ void InfinitESPClimate::on_register_update(uint8_t device_addr, uint16_t registe
       // Cache the raw stage/mode nibbles so action can be recomputed when a
       // ZC damper update arrives without a new 3B02 frame. During stage>0 the
       // mode nibble reflects direction (heat/cool); at stage==0 it holds the
-      // requested mode and action is IDLE regardless.
-      last_stage_ = stage;
+      // requested mode and the nibble alone never yields a non-idle action
+      // (fresh IDU evidence can: layer 0 in compute_action_()).
+      note_stage_(stage);
       last_mode_ = mode;
       // Note: the mode nibble during stage>0 does NOT reliably indicate
       // direction across controls. The Touch control rewrites it to heat/cool
