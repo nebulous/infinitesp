@@ -15,11 +15,20 @@ We tested one system on 15 December 2026. The wall control stayed in place. Home
 
 **Discovery detail.** On both versions the adapter advertised `SYSTXCCSAM01`, software `CESR131379-03`, and matching synthetic reference and serial fields in `0104`. That identity alone did not solve discovery on 4.79. Fresh discovery on 4.74 with the default InfinitESP identity remains untested.
 
+## Stock ICP Ion firmware
+
+Both downloads come from the [manufacturer’s public directory](https://cacbdpapps.net/marketing/eula/). Each ZIP matched our local copy byte for byte.
+
+| Release | Download | Wall control file |
+|---|---|---|
+| 4.74 | [Version_0474_ICP.zip](https://cacbdpapps.net/marketing/eula/Version_0474_ICP.zip) | `TSTAT/BINF0474.hex` |
+| 4.79 | [Version_0479_ICP.zip](https://cacbdpapps.net/marketing/eula/Version_0479_ICP.zip) | `TSTAT/BINF0479.hex` |
+
 ## How we got SAM working
 
 1. **Establish a baseline.** Keep [one SAM at `0x92`](../README.md#bus-architecture). On 4.79 the adapter saw equipment traffic, but neither power cycling nor Full Installation produced live SAM data.
 2. **Verify the model and release.** The [manufacturer’s release notes](https://legacy.ioncomfort.com/Content/docs/v0479-20251112.pdf#page=2) describe both releases. The [card instructions](https://legacy.ioncomfort.com/Content/docs/v0479-20251112.pdf#page=19) cover updates. A successful field downgrade does not guarantee recovery. Confirm compatibility and a recovery plan with the installer, record settings and keep power stable.
-3. **Prepare the card.** We used the stock ICP Ion 4.74 package and a 32 GB FAT32 microSD card. The only file was `/TSTAT/BINF0474.hex`. Obtain the package from the manufacturer or dealer.
+3. **Prepare the card.** We used a 32 GB FAT32 microSD card with a single file from the 4.74 package at `/TSTAT/BINF0474.hex`.
 4. **Update the wall control.** We chose **Menu → Service → Software Update → microSD → System Control Software Update**. We checked that the screen showed `131626-04.79` as current and `131626-04.74` as new. After success, we selected **Done** and left InfinitESP online through restart and airflow verification. No separate reinstall was needed.
 5. **Verify registration before writing.** Wait for repeated polls and populated replies matching the display. The OFF option has no effect on SAM registration.
 
