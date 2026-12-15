@@ -356,7 +356,7 @@ the hub, and every use logs a warning. Treat them as protocol experiments, not c
 
 ### Ion OFF
 
-One Heil Ion SYST0101CW accepted a stock downgrade from 4.79 to 4.74.
+One [Heil Ion SYST0101CW](ion-syst0101cw.md) accepted a stock downgrade from 4.79 to 4.74.
 It detected a SAM on restart and accepted local Heat and setpoint changes.
 The adapter advertised `SYSTXCCSAM01` on both versions. Fresh discovery
 with the default identity and retention after upgrading remain untested.
