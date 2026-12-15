@@ -396,6 +396,9 @@ void InfinitESPComponent::loop() {
     if (rk == REG_SAM_STATE && r.payload.size() > REG3B02_STAGMODE + 3 &&
         (r.payload[5] & CHANGE_MODE)) {
       mode_verify_nibble_ = r.payload[REG3B02_STAGMODE + 3] & 0x0F;
+      // Compare against the expected status on every attempt, including retries.
+      if (ion_off_workaround_ && mode_verify_nibble_ == ION_OFF_COMMAND)
+        mode_verify_nibble_ = SYSMODE_OFF;
       mode_verify_deadline_ms_ = now + MODE_ADOPT_VERIFY_MS;
     }
       send_frame_(r.dst, r.dst_bus, r.func, r.payload);
@@ -3002,6 +3005,10 @@ void InfinitESPComponent::set_system_mode(uint8_t mode) {
   {
     std::vector<uint8_t> payload_3b02 = {0x00, 0x3B, 0x02, 0x00, 0x00, CHANGE_MODE};
     payload_3b02.insert(payload_3b02.end(), data.begin() + 3, data.end());
+    // Translate only the outgoing command. The SAM mirror, listeners and
+    // thermostat readback all use the normal OFF value (0x05).
+    if (ion_off_workaround_ && mode == SYSMODE_OFF)
+      payload_3b02[3 + REG3B02_STAGMODE] = ION_OFF_COMMAND;
     send_write_frame_(ADDR_THERMOSTAT, 0x01, payload_3b02);
   }
 

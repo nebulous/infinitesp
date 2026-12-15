@@ -226,6 +226,7 @@ infinitesp:
   # time_id: my_time_source    # for the clock sync; default = first time: block
   # status_light_id: rgb_led  # or status_led_pin: GPIO2 (see Status LED)
   # experimental_heat_source_modes: true   # protocol experiment, see Selects
+  # ion_off_workaround: true   # Heil Ion SYST0101CW 4.74 only, see entity reference
 ```
 
 Full option list with semantics, including what passive mode (`sam_address: 0`) still transmits: [entity reference](docs/entity-reference.md#hub-block-infinitesp).

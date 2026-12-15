@@ -268,6 +268,8 @@ static const uint8_t SYSMODE_AUTO = 2;
 static const uint8_t SYSMODE_EHEAT = 3;
 static const uint8_t SYSMODE_HEATPUMP = 4;
 static const uint8_t SYSMODE_OFF = 5;
+// Heil Ion SYST0101CW 4.74 accepts this command but reports SYSMODE_OFF.
+static const uint8_t ION_OFF_COMMAND = 0x04;
 // Shared name table, index-aligned with the SYSMODE_* constants above.
 // Used by the select and the mode-write adoption WARN in loop(); keep in
 // sync with the nibble semantics in PROTOCOL (stagmode section).
@@ -678,6 +680,7 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   // default; set_system_mode() refuses those modes unless enabled.
   void set_experimental_heat_source_modes(bool enable) { experimental_heat_source_modes_ = enable; }
   bool heat_source_modes_enabled() const { return experimental_heat_source_modes_; }
+  void set_ion_off_workaround(bool enable) { ion_off_workaround_ = enable; }
 
   // Device-role matchers: exact node when pinned, else the class nibble.
   bool is_idu_addr_(uint8_t addr) const {
@@ -1552,6 +1555,7 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   uint8_t idu_address_{0};  // 0 = IDU class matching (default)
   uint8_t odu_address_{0};  // 0 = ODU class matching (default)
   bool experimental_heat_source_modes_{false};
+  bool ion_off_workaround_{false};
   ZCZoneConfig zc_zones_[9];  // index 0=unused, 1-8=zones (2-8 may have external sensors)
   ZCZoneConfig zc_lat_;       // LAT thermistor (register 0302 id 0x14)
   ZCZoneConfig zc_hpt_;       // HPT thermistor (register 0302 id 0x1C)

@@ -24,6 +24,7 @@ for variant types); opt-out flags on the climate block remove generated entities
 | `time_id` | first `time:` block | ESPHome time source for the thermostat clock sync. See [thermostat clock](#thermostat-clock). |
 | `auto_diagnostics` | `true` | `false` drops the generated diagnostics group (below). |
 | `experimental_heat_source_modes` | `false` | Adds `emergency_heat` / `heat_pump` to the system mode select and `MODE!`. Protocol experiment, not control. See [select types](#select-types). |
+| `ion_off_workaround` | `false` | Sends OFF as `0x04` on the Heil Ion SYST0101CW with firmware 4.74. See [Ion OFF](#ion-off). |
 | `status_light_id` | - | Existing light entity for status. Mutually exclusive with `status_led_pin`. |
 | `status_led_pin` | - | GPIO for a simple status LED. |
 | `flow_control_pin` | - | RS485 transmit-enable (DE/RE) GPIO. |
@@ -352,6 +353,23 @@ thermostats the `heat_pump` write has additionally been observed turning the sys
 off mid-call, and `off` writes can be ignored while heating. Those two options are
 hidden from the System Mode select unless `experimental_heat_source_modes` is set on
 the hub, and every use logs a warning. Treat them as protocol experiments, not control.
+
+### Ion OFF
+
+One Heil Ion SYST0101CW accepted a stock downgrade from 4.79 to 4.74.
+It detected a SAM on restart and accepted local Heat and setpoint changes.
+The adapter advertised `SYSTXCCSAM01` on both versions. Fresh discovery
+with the default identity and retention after upgrading remain untested.
+
+During heating, standard OFF writes left this unit in Heat.
+With `ion_off_workaround: true` under `infinitesp:`, OFF sends `0x04`
+in byte 22 of the 3B02 data (zero-based). The wall reports OFF as `0x05`.
+The climate entity, system mode select and SAM ASCII commands keep their
+normal meanings. This option leaves SAM discovery and identity unchanged.
+
+Use only on a commissioned system with this symptom. Keep the wall control
+available and verify OFF there. Other models may interpret `0x04` differently.
+ESPHome rejects combining this option with `experimental_heat_source_modes`.
 
 ## Covers
 
