@@ -387,20 +387,14 @@ void InfinitESPComponent::loop() {
       PendingRetransmit r = *due;
       pending_retransmits_.erase(due);
       uint16_t rk = r.payload.size() >= 3 ? (uint16_t) ((r.payload[1] << 8) | r.payload[2]) : 0;
-    ESP_LOGI("InfinitESP", "TX WRITE %04X (retries left %" PRIu8 ", %zu queued)",
-             rk, r.attempts_left, pending_retransmits_.size());
-    // Arm the deferred adoption check on every mode-write send (3B02 writes
-    // come only from set_system_mode). The thermostat ACKs receipt of each
-    // attempt but can still refuse (nibble 4 from off on dual-fuel, issue
-    // #18, 2026-09-13) or normalize (3/4 -> 0) the value; the last arm wins.
-    if (rk == REG_SAM_STATE && r.payload.size() > REG3B02_STAGMODE + 3 &&
-        (r.payload[5] & CHANGE_MODE)) {
-      mode_verify_nibble_ = r.payload[REG3B02_STAGMODE + 3] & 0x0F;
-      // Compare against the expected status on every attempt, including retries.
-      if (ion_off_workaround_ && mode_verify_nibble_ == ION_OFF_COMMAND)
-        mode_verify_nibble_ = SYSMODE_OFF;
-      mode_verify_deadline_ms_ = now + MODE_ADOPT_VERIFY_MS;
-    }
+      ESP_LOGI("InfinitESP", "TX WRITE %04X (retries left %" PRIu8 ", %zu queued)",
+               rk, r.attempts_left, pending_retransmits_.size());
+      // Each retry expects the original logical mode, even if the firmware
+      // identity changes while queued. An ACK alone does not confirm adoption.
+      if (r.requested_mode != 0xFF) {
+        mode_verify_nibble_ = r.requested_mode;
+        mode_verify_deadline_ms_ = now + MODE_ADOPT_VERIFY_MS;
+      }
       send_frame_(r.dst, r.dst_bus, r.func, r.payload);
       r.sent = true;
       if (r.attempts_left > 0) {
@@ -1189,7 +1183,7 @@ static void zero_echoed_hold_durations_(std::vector<uint8_t> &payload) {
 }
 
 void InfinitESPComponent::send_write_frame_(uint8_t dst, uint8_t dst_bus,
-                                             const std::vector<uint8_t> &payload) {
+                                             const std::vector<uint8_t> &payload, uint8_t requested_mode) {
   // Backstop (issue #38): a queued write transmits with sam_address_ as the
   // frame source and the loop() drain is not sam_enabled()-gated, so a
   // passive install (sam_address: 0) must refuse to queue one at all.
@@ -1204,7 +1198,7 @@ void InfinitESPComponent::send_write_frame_(uint8_t dst, uint8_t dst_bus,
   // after a preceding frame; the 2026-09-10 capture shows a 3B02 mode write
   // lost exactly that way, twice (primary + its one retry).
   pending_retransmits_.push_back({dst, dst_bus, FUNC_WRITE, payload, millis(),
-                                   (uint8_t) (WRITE_ATTEMPTS - 1)});
+                                   (uint8_t) (WRITE_ATTEMPTS - 1), false, requested_mode});
   zero_echoed_hold_durations_(pending_retransmits_.back().payload);
 }
 
@@ -1527,10 +1521,17 @@ void InfinitESPComponent::handle_reply_() {
 // --- Polling ---
 
 void InfinitESPComponent::poll_thermostat_() {
-  const auto &reg = POLL_REGS[poll_index_ % POLL_REG_COUNT];
-  uint16_t reg_key = (reg[0] << 8) | reg[1];
-  std::vector<uint8_t> payload = {0x00, reg[0], reg[1]};
-  ESP_LOGI("InfinitESP", "POLL thermostat for %02X%02X (pending=%zu)", reg[0], reg[1], pending_polls_.size());
+  // Learn the OFF encoding before the first state poll. Use one normal
+  // bus-idle slot, then leave refreshes and any retry to the slow rotation.
+  uint16_t reg_key = REG_DEVICE_INFO;
+  if (!initial_identity_poll_ || get_register(ADDR_THERMOSTAT, REG_DEVICE_INFO) ||
+      poll_target_dropped_(ADDR_THERMOSTAT, REG_DEVICE_INFO)) {
+    const auto &reg = POLL_REGS[poll_index_++ % POLL_REG_COUNT];
+    reg_key = (reg[0] << 8) | reg[1];
+  }
+  initial_identity_poll_ = false;
+  std::vector<uint8_t> payload = {0x00, (uint8_t) (reg_key >> 8), (uint8_t) reg_key};
+  ESP_LOGI("InfinitESP", "POLL thermostat for %04X (pending=%zu)", reg_key, pending_polls_.size());
 
   // Register the pending poll before sending (so reply matching works)
   PendingPoll pp;
@@ -1545,7 +1546,6 @@ void InfinitESPComponent::poll_thermostat_() {
 
   // Update the tx_seq since send_frame_ just incremented it
   pending_polls_.back().tx_seq = diag_tx_seq_;
-  poll_index_++;
 }
 
 void InfinitESPComponent::poll_odu_slow_() {
@@ -2945,8 +2945,38 @@ void InfinitESPComponent::apply_activity(uint8_t zone, uint8_t activity_index, u
            activity_index < 5 ? names[activity_index] : "?", zone, flags);
 }
 
-void InfinitESPComponent::set_system_mode(uint8_t mode) {
-  if (!sam_enabled()) return;
+// The thermostat's 0104 software field is 16 bytes, not NUL-terminated.
+// Limit the major-version rule to these Touch families. UID/UIZ version
+// numbers are independent, so unrelated and unknown releases retain OFF=5.
+enum class OffEncoding { UNKNOWN, OFF_04, OFF_05 };
+static OffEncoding off_encoding_(const std::vector<uint8_t> *info) {
+  if (!info || info->size() < 64)
+    return OffEncoding::UNKNOWN;
+  const uint8_t *sw = info->data() + 48;
+  if (std::memcmp(sw, "CESR131626-", 11) != 0 && std::memcmp(sw, "CESR131493-", 11) != 0)
+    return OffEncoding::UNKNOWN;
+  auto digit = [](uint8_t c) { return c >= '0' && c <= '9'; };
+  auto pad = [](uint8_t c) { return c == ' ' || c == 0; };
+  // e.g. "CESR131626-04.74" or "CESR131493-12   ".
+  if (!digit(sw[11]) || !digit(sw[12]))
+    return OffEncoding::UNKNOWN;
+  if (!(sw[13] == '.' && digit(sw[14]) && digit(sw[15])) &&
+      !(pad(sw[13]) && pad(sw[14]) && pad(sw[15])))
+    return OffEncoding::UNKNOWN;
+  const int major = (sw[11] - '0') * 10 + (sw[12] - '0');
+  if (major == 0)
+    return OffEncoding::UNKNOWN;
+  return major < 13 ? OffEncoding::OFF_04 : OffEncoding::OFF_05;
+}
+
+bool InfinitESPComponent::set_system_mode(uint8_t mode) {
+  if (!sam_enabled()) return false;
+  const auto *info = get_register(ADDR_THERMOSTAT, REG_DEVICE_INFO);
+  const auto encoding = off_encoding_(info);
+  if (mode == SYSMODE_HEATPUMP && encoding != OffEncoding::OFF_05) {
+    ESP_LOGW("InfinitESP", "Refusing experimental heat_pump: 0x04 can turn this thermostat off");
+    return false;
+  }
   // Heat-source mode writes (nibbles 3/4) are opt-in. They do not select the
   // heat source: no tstat has ever served either value, and the selection
   // appears to live in the thermostat itself (PROTOCOL, Stagmode). On a Next
@@ -2959,7 +2989,7 @@ void InfinitESPComponent::set_system_mode(uint8_t mode) {
                "Refusing %s mode write: heat-source modes are experimental and disabled "
                "(hub experimental_heat_source_modes)",
                SYSMODE_NAMES[mode]);
-      return;
+      return false;
     }
     ESP_LOGW("InfinitESP",
              "%s mode write is experimental: it does not select the heat source and behaves "
@@ -2969,7 +2999,7 @@ void InfinitESPComponent::set_system_mode(uint8_t mode) {
   auto *state_data = get_register(sam_address_, REG_SAM_STATE);
   if (!state_data || state_data->size() < REG3B02_SIZE) {
     ESP_LOGW("InfinitESP", "Set system mode=%d FAILED: no cached 3B02 data", mode);
-    return;
+    return false;
   }
 
   std::vector<uint8_t> data = *state_data;
@@ -3005,11 +3035,17 @@ void InfinitESPComponent::set_system_mode(uint8_t mode) {
   {
     std::vector<uint8_t> payload_3b02 = {0x00, 0x3B, 0x02, 0x00, 0x00, CHANGE_MODE};
     payload_3b02.insert(payload_3b02.end(), data.begin() + 3, data.end());
-    // Translate only the outgoing command. The SAM mirror, listeners and
-    // thermostat readback all use the normal OFF value (0x05).
-    if (ion_off_workaround_ && mode == SYSMODE_OFF)
-      payload_3b02[3 + REG3B02_STAGMODE] = ION_OFF_COMMAND;
-    send_write_frame_(ADDR_THERMOSTAT, 0x01, payload_3b02);
+    // The 3B03 notification, SAM mirror and callbacks retain their usual values.
+    if (mode == SYSMODE_OFF) {
+      if (encoding == OffEncoding::OFF_04)
+        payload_3b02[3 + REG3B02_STAGMODE] = 0x04;
+      if (!info || info->size() < 64)
+        ESP_LOGW("InfinitESP", "Wall firmware unavailable, using default OFF 0x05. Verify at wall");
+      ESP_LOGI("InfinitESP", "OFF command 0x%02X, expected status 0x05 (wall firmware %.16s)",
+               payload_3b02[3 + REG3B02_STAGMODE],
+               info && info->size() >= 64 ? reinterpret_cast<const char *>(info->data() + 48) : "unknown");
+    }
+    send_write_frame_(ADDR_THERMOSTAT, 0x01, payload_3b02, mode);
   }
 
   // System mode is global (one ODU, one stagmode). Propagate the commanded
@@ -3018,6 +3054,7 @@ void InfinitESPComponent::set_system_mode(uint8_t mode) {
   // leave non-commanding zones on the stale mode until the next idle frame.
   for (auto *e : entities_)
     e->on_system_mode_commanded(mode);
+  return true;
 }
 
 void InfinitESPComponent::set_displayed_zone(uint8_t zone) {

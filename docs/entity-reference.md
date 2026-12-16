@@ -24,7 +24,6 @@ for variant types); opt-out flags on the climate block remove generated entities
 | `time_id` | first `time:` block | ESPHome time source for the thermostat clock sync. See [thermostat clock](#thermostat-clock). |
 | `auto_diagnostics` | `true` | `false` drops the generated diagnostics group (below). |
 | `experimental_heat_source_modes` | `false` | Adds `emergency_heat` / `heat_pump` to the system mode select and `MODE!`. Protocol experiment, not control. See [select types](#select-types). |
-| `ion_off_workaround` | `false` | Sends OFF as `0x04` on the Heil Ion SYST0101CW with firmware 4.74. See [Ion OFF](#ion-off). |
 | `status_light_id` | - | Existing light entity for status. Mutually exclusive with `status_led_pin`. |
 | `status_led_pin` | - | GPIO for a simple status LED. |
 | `flow_control_pin` | - | RS485 transmit-enable (DE/RE) GPIO. |
@@ -354,22 +353,35 @@ off mid-call, and `off` writes can be ignored while heating. Those two options a
 hidden from the System Mode select unless `experimental_heat_source_modes` is set on
 the hub, and every use logs a warning. Treat them as protocol experiments, not control.
 
-### Ion OFF
+### OFF by wall firmware
 
-One [Heil Ion SYST0101CW](ion-syst0101cw.md) accepted a stock downgrade from 4.79 to 4.74.
-It detected a SAM on restart and accepted local Heat and setpoint changes.
-The adapter advertised `SYSTXCCSAM01` on both versions. Fresh discovery
-with the default identity and retention after upgrading remain untested.
+Use the normal OFF control in Home Assistant or `MODE!OFF` over SAM ASCII.
+InfinitESP reads the 16-byte software field in the wall control’s `0104`
+reply (address `0x20`, bytes 48–63). The brand logo and SAM revision have
+no role in selecting the command. No YAML option is needed.
 
-During heating, standard OFF writes left this unit in Heat.
-With `ion_off_workaround: true` under `infinitesp:`, OFF sends `0x04`
-in byte 22 of the 3B02 data (zero-based). The wall reports OFF as `0x05`.
-The climate entity, system mode select and SAM ASCII commands keep their
-normal meanings. This option leaves SAM discovery and identity unchanged.
+| Wall software | OFF write in `3B02[22]` | Expected OFF reply |
+|---|---|---|
+| `CESR131626` or `CESR131493`, major 01–12 | `0x04` | `0x05` |
+| Same families, major 13 and later | `0x05` | `0x05` |
+| Other families, missing or malformed identity | `0x05` (existing default) | `0x05` |
 
-Use only on a commissioned system with this symptom. Keep the wall control
-available and verify OFF there. Other models may interpret `0x04` differently.
-ESPHome rejects combining this option with `experimental_heat_source_modes`.
+For example, `CESR131626-04.74` has major 4 and `CESR131493-14.02`
+has major 14. The stage bits are cleared on writes. The local SAM state,
+entity updates and retry checks always use logical OFF (`0x05`).
+
+The adapter requests `0104` once before normal fast polling if the identity
+is missing and the target is available. Later slow polls refresh it. If the
+identity is unavailable, check the OFF log line and confirm the result at
+the wall. The default command can leave a 4.74 system heating. InfinitESP
+never tries both codes in sequence because `0x04` can request Heat on
+another controller. The experimental `heat_pump` command is refused unless
+the firmware matches the second row.
+
+**Evidence.** The [Heil Ion field test](ion-syst0101cw.md#testing-off)
+confirmed the command and reply on 4.74 with a fixed encoding. Automatic
+selection has passed offline tests. Other versions and brands still need
+hardware confirmation. This change does not enable SAM discovery.
 
 ## Covers
 

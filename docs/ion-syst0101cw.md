@@ -30,7 +30,7 @@ Both downloads come from the [manufacturer’s public directory](https://cacbdpa
 2. **Verify the model and release.** The [manufacturer’s release notes](https://legacy.ioncomfort.com/Content/docs/v0479-20251112.pdf#page=2) describe both releases. The [card instructions](https://legacy.ioncomfort.com/Content/docs/v0479-20251112.pdf#page=19) cover updates. A successful field downgrade does not guarantee recovery. Confirm compatibility and a recovery plan with the installer, record settings and keep power stable.
 3. **Prepare the card.** We used a 32 GB FAT32 microSD card with a single file from the 4.74 package at `/TSTAT/BINF0474.hex`.
 4. **Update the wall control.** We chose **Menu → Service → Software Update → microSD → System Control Software Update**. We checked that the screen showed `131626-04.79` as current and `131626-04.74` as new. After success, we selected **Done** and left InfinitESP online through restart and airflow verification. No separate reinstall was needed.
-5. **Verify registration before writing.** Wait for repeated polls and populated replies matching the display. The OFF option has no effect on SAM registration.
+5. **Verify registration before writing.** Wait for repeated polls and populated replies matching the display. The OFF command change has no effect on SAM registration.
 
 ## Evidence from the same bus
 
@@ -58,9 +58,11 @@ Times are [sampled observations](ion-syst0101cw-shutdown.csv) from the active ad
 
 ## Testing OFF
 
-For this symptom on a commissioned unit, add [`ion_off_workaround: true`](entity-reference.md#ion-off) to the existing `infinitesp:` block and rebuild the adapter. Leave `experimental_heat_source_modes` disabled. Use the normal OFF control and verify the wall display and equipment response. Keep the wall control available during the test. Other models may interpret `0x04` differently.
+The field adapter sent `0x04` directly. The proposed [firmware mapping](entity-reference.md#off-by-wall-firmware) selects the command from the thermostat’s `0104` software field. The Carrier, Bryant and ICP packages contain identical thermostat images within each of 4.74 and 4.79. An installer can choose a different logo or no logo, so the displayed brand cannot identify the protocol.
 
-The field build used this encoding directly. The upstream option defaults to false. We did not test cooling, a later wall restart, another full installation or a return to 4.79.
+After commissioning, confirm that the log shows the wall revision. For `CESR131626-04.74`, a normal OFF request should log `OFF command 0x04, expected status 0x05`. Verify the wall display and equipment response. An acknowledgment alone does not establish that the system stopped.
+
+Automatic selection has only been tested offline. We did not test cooling, a later wall restart, another full installation or a return to 4.79.
 
 ## Reading the shutdown trace
 

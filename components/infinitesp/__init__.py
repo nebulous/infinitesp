@@ -225,17 +225,11 @@ def _validate_status_led(config):
 
 CONF_AUTO_DIAGNOSTICS = "auto_diagnostics"
 CONF_EXPERIMENTAL_HEAT_SOURCE_MODES = "experimental_heat_source_modes"
-CONF_ION_OFF_WORKAROUND = "ion_off_workaround"
 
 
 def _validate_experimental_modes(config):
-    """Keep the two meanings of mode 0x04 mutually exclusive."""
+    """Warn when the experimental heat-source mode options are enabled."""
     if config.get(CONF_EXPERIMENTAL_HEAT_SOURCE_MODES):
-        if config.get(CONF_ION_OFF_WORKAROUND):
-            raise cv.Invalid(
-                "ion_off_workaround and experimental_heat_source_modes both use "
-                "mode 0x04 and cannot be enabled together"
-            )
         _LOGGER.warning(
             "experimental_heat_source_modes is enabled: emergency_heat/heat_pump "
             "writes are experimental and unreliable. They do not select the heat "
@@ -289,7 +283,6 @@ CONFIG_SCHEMA = cv.All(
             # off (issue #18). Gated at set_system_mode(), the choke point for
             # every input surface.
             cv.Optional(CONF_EXPERIMENTAL_HEAT_SOURCE_MODES, default=False): cv.boolean,
-            cv.Optional(CONF_ION_OFF_WORKAROUND, default=False): cv.boolean,
             # ZC zone temperature sensor references (requires zone_controller_address).
             # Zones 2-4 are on the primary controller (0x60); 5-8 on a second
             # controller at +1 (0x61). Zone 1 is always thermostat-direct.
@@ -322,7 +315,7 @@ INFINITESP_DEVICE_SCHEMA = cv.Schema(
 )
 
 
-# System-mode select options. Ion OFF translation happens in the hub.
+# System-mode select options. The base four are reliable everywhere tested.
 # emergency_heat/heat_pump (mode nibbles 3/4) never select the heat source and
 # behave inconsistently across thermostat families, so they appear only when a
 # hub sets experimental_heat_source_modes. Read at to_code time from the hub
@@ -392,8 +385,6 @@ async def to_code(config):
                 await automation.build_automation(getter(), [arg], nim_cfg[key])
 
     cg.add(var.set_experimental_heat_source_modes(config[CONF_EXPERIMENTAL_HEAT_SOURCE_MODES]))
-    if config[CONF_ION_OFF_WORKAROUND]:
-        cg.add(var.set_ion_off_workaround(True))
 
     # Wire up ZC zone temperature sensor references. Zones 2-4 → primary
     # controller (0x60); 5-8 → secondary controller (0x61).
