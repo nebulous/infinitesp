@@ -380,8 +380,9 @@ the firmware matches the second row.
 
 **Evidence.** The [Heil Ion field test](ion-syst0101cw.md#testing-off)
 confirmed the command and reply on 4.74 with a fixed encoding. Automatic
-selection has passed offline tests. Other versions and brands still need
-hardware confirmation. This change does not enable SAM discovery.
+selection passed host tests. A second 4.74 system running this change
+registered the default SAM and accepted setpoint writes. Live OFF with
+the automatic selector remains untested. SAM registration is unchanged.
 
 ## Covers
 

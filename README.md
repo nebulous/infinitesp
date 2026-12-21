@@ -77,7 +77,7 @@ InfinitESP registers as address `0x92`, the same address used by physical SAM mo
 
 > **Recommissioning is required when emulating a SAM or zone controller.** The thermostat does not recognize a newly emulated device until you run its commissioning process. This is the same dealer setup performed after installing physical hardware: the thermostat scans the bus, registers the device, and (for a zone controller) defines its zones. Run it from the thermostat's advanced setup menu. Until commissioning completes, the thermostat ignores the emulated device.
 
-InfinitESP selects the [OFF command](docs/entity-reference.md#off-by-wall-firmware) from the wall control’s software revision. No brand setting is required. See the [Heil Ion field report](docs/ion-syst0101cw.md) for SAM discovery on 4.74 and 4.79 and the shutdown test on 4.74.
+InfinitESP selects the [OFF command](docs/entity-reference.md#off-by-wall-firmware) from the wall control’s software revision. No brand setting is required. Two Heil Ion SYST0101CW controls returned blank SAM data on 4.79 and registered the SAM during the 4.74 update restart. See the [field report](docs/ion-syst0101cw.md) for the discovery checks and shutdown test.
 
 ## Quick Start
 
