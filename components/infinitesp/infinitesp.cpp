@@ -3991,25 +3991,33 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
   auto emit = [&](const char *s) { write_fn((const uint8_t *)s, strlen(s), ctx); };
   char buf[256];
   int n;
+  // snprintf truncates at sizeof(buf) - 1 but returns the untruncated length,
+  // so never hand write_fn more than the buffer holds.
+  auto emit_buf = [&](int len) {
+    write_fn((const uint8_t *) buf, std::min(len, (int) sizeof(buf) - 1), ctx);
+  };
 
-  // Report metadata
+  // Report metadata, in two parts. The single call outgrew the buffer once
+  // the frame counters reached seven digits.
   n = snprintf(buf, sizeof(buf),
     "{\"fw\":\"InfinitESP 0.1\",\"ver\":\"%s\",\"up\":%u,\"bus\":\"%s\","
     "\"sam\":\"%02X\",\"zc\":\"%02X\","
-    "\"temp_unit\":\"%s\",\"temp_cfg\":\"%s\","
-    "\"rx\":%u,\"tx\":%u,\"crc\":%u,\"ing\":%u,\"rsync\":%u,\"exp\":%u,\"got\":%u,\"to\":%u,\"ack\":%u,"
-    "\"hwm\":%u,\"ovf\":%u,\"prg\":%u,\"pp\":%u",
+    "\"temp_unit\":\"%s\",\"temp_cfg\":\"%s\",",
     INFINITESP_VERSION, (unsigned)(millis()/1000), bus_online_?"on":"off",
     sam_address_, zc_address_,
     bus_uses_celsius() ? "C" : "F",
-    temperature_unit_ == TemperatureUnit::AUTO ? "auto" : temperature_unit_ == TemperatureUnit::CELSIUS ? "C" : "F",
+    temperature_unit_ == TemperatureUnit::AUTO ? "auto" : temperature_unit_ == TemperatureUnit::CELSIUS ? "C" : "F");
+  emit_buf(n);
+  n = snprintf(buf, sizeof(buf),
+    "\"rx\":%u,\"tx\":%u,\"crc\":%u,\"ing\":%u,\"rsync\":%u,\"exp\":%u,\"got\":%u,\"to\":%u,\"ack\":%u,"
+    "\"hwm\":%u,\"ovf\":%u,\"prg\":%u,\"pp\":%u",
     (unsigned)diag_frames_parsed_, (unsigned)diag_tx_seq_,
     (unsigned)diag_crc_fail_, (unsigned)diag_ingress_drop_, (unsigned)diag_resync_,
     (unsigned)diag_reply_expected_,
     (unsigned)diag_reply_received_, (unsigned)diag_reply_timeout_, (unsigned)diag_ack_consumed_,
     (unsigned)diag_uart_hwm_, (unsigned)diag_uart_overflow_events_,
     (unsigned)diag_poll_purged_, (unsigned)pending_polls_.size());
-  write_fn((const uint8_t *)buf, n, ctx);
+  emit_buf(n);
 
   // Devices
   emit(",\"dev\":[");
@@ -4036,7 +4044,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
       redact_serial_(serial);
       n = snprintf(buf, sizeof(buf), "%s{\"address\":\"%02X\",\"name\":\"ODU\",\"model\":",
                    first ? "" : ",", akv.first);
-      write_fn((const uint8_t *) buf, n, ctx);
+      emit_buf(n);
       emit_json_string_(write_fn, ctx, model);
       emit(",\"serial\":");
       emit_json_string_(write_fn, ctx, serial);
@@ -4054,7 +4062,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
     for (int i=23; i>=0 && serial[i]==' '; i--) serial[i]=0;
     redact_serial_(serial);
     n = snprintf(buf, sizeof(buf), "%s{\"address\":\"%02X\",\"name\":", first?"":",", akv.first);
-    write_fn((const uint8_t *)buf, n, ctx);
+    emit_buf(n);
     emit_json_string_(write_fn, ctx, name);
     emit(",\"model\":");
     emit_json_string_(write_fn, ctx, model);
@@ -4074,7 +4082,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
     const char *fn = key.func==FUNC_READ?"R":key.func==FUNC_REPLY?"P":key.func==FUNC_WRITE?"W":"E";
     n = snprintf(buf, sizeof(buf), "%s\"%02X>%02X %s %04X x%u\"",
              first?"":",", key.src, key.dst, fn, key.reg_key, (unsigned)entry.count);
-    write_fn((const uint8_t *)buf, n, ctx);
+    emit_buf(n);
     first = false;
   }
   emit("]");
@@ -4085,7 +4093,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
   for (const auto &kv : table_names_) {
     n = snprintf(buf, sizeof(buf), "%s{\"address\":\"%02X\",\"table\":\"%02X\",\"name\":",
              first ? "" : ",", kv.first.first, kv.first.second);
-    write_fn((const uint8_t *) buf, n, ctx);
+    emit_buf(n);
     emit_json_string_(write_fn, ctx, kv.second.c_str());
     emit("}");
     first = false;
@@ -4102,13 +4110,13 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
       continue;
     n = snprintf(buf, sizeof(buf), "%s{\"address\":\"%02X\",\"reg\":\"%04X\"}",
              first ? "" : ",", kv.first.first, kv.first.second);
-    write_fn((const uint8_t *) buf, n, ctx);
+    emit_buf(n);
     first = false;
   }
   for (const auto &key : discovery_backoff_) {
     n = snprintf(buf, sizeof(buf), "%s{\"address\":\"%02X\",\"table\":\"%02X\"}",
              first ? "" : ",", key.first, key.second);
-    write_fn((const uint8_t *) buf, n, ctx);
+    emit_buf(n);
     first = false;
   }
   emit("]");
@@ -4130,10 +4138,10 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
     }
     n = snprintf(buf, sizeof(buf), "%s{\"src\":\"%02X\",\"dst\":\"%02X\",\"reg\":\"%04X\",\"hex\":\"",
              first?"":",", wc.src, wc.dst, wc.reg_key);
-    write_fn((const uint8_t *)buf, n, ctx);
+    emit_buf(n);
     for (size_t i = 0; i < hex_len; i++) {
       n = snprintf(buf, sizeof(buf), "%02X", hex_src[i]);
-      write_fn((const uint8_t *)buf, n, ctx);
+      emit_buf(n);
     }
     emit("\"}");
     first = false;
@@ -4147,7 +4155,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
     n = snprintf(buf, sizeof(buf),
              "%s{\"ms\":%" PRIu32 ",\"zone\":%u,\"min\":%u,\"src\":\"%s\"}",
              first ? "" : ",", he.ms, he.zone, he.minutes, he.source);
-    write_fn((const uint8_t *) buf, n, ctx);
+    emit_buf(n);
     first = false;
   }
   emit("]");
@@ -4160,7 +4168,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
     n = snprintf(buf, sizeof(buf),
              "%s{\"ms\":%" PRIu32 ",\"reg\":\"%04X\",\"dst\":\"%02X\",\"from\":\"93\",\"acked\":%s,\"src\":\"REG!\"}",
              first ? "" : ",", da.ms, da.reg, da.dst, da.acked ? "true" : "false");
-    write_fn((const uint8_t *) buf, n, ctx);
+    emit_buf(n);
     first = false;
   }
   emit("]");
@@ -4186,7 +4194,7 @@ void InfinitESPComponent::stream_bus_report_(void (*write_fn)(const uint8_t *, s
       n = snprintf(buf, sizeof(buf),
                "%s{\"address\":\"%02X\",\"register\":\"%04X\",\"length\":%u,\"data\":\"",
                first?"":",", akv.first, rkv.first, (unsigned)rkv.second.size());
-      write_fn((const uint8_t *)buf, n, ctx);
+      emit_buf(n);
       for (size_t i = 0; i < hex_len; i++) {
         char hex[3];
         hex[0] = "0123456789ABCDEF"[hex_src[i] >> 4];
