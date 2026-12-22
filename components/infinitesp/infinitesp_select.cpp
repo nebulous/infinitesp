@@ -24,7 +24,8 @@ void InfinitESPSelect::control(const std::string &value) {
         break;
       }
     }
-    parent_->set_system_mode(mode);
+    if (!parent_->set_system_mode(mode))
+      return;
     current_mode_ = mode;
   } else if (select_type_ == "fan_mode") {
     for (uint8_t i = 0; i < 4; i++) {

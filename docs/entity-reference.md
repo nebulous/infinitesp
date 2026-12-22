@@ -353,6 +353,37 @@ off mid-call, and `off` writes can be ignored while heating. Those two options a
 hidden from the System Mode select unless `experimental_heat_source_modes` is set on
 the hub, and every use logs a warning. Treat them as protocol experiments, not control.
 
+### OFF by wall firmware
+
+Use the normal OFF control in Home Assistant or `MODE!OFF` over SAM ASCII.
+InfinitESP reads the 16-byte software field in the wall control’s `0104`
+reply (address `0x20`, bytes 48–63). The brand logo and SAM revision have
+no role in selecting the command. No YAML option is needed.
+
+| Wall software | OFF write in `3B02[22]` | Expected OFF reply |
+|---|---|---|
+| `CESR131626` or `CESR131493`, major 01–12 | `0x04` | `0x05` |
+| Same families, major 13 and later | `0x05` | `0x05` |
+| Other families, missing or malformed identity | `0x05` (existing default) | `0x05` |
+
+For example, `CESR131626-04.74` has major 4 and `CESR131493-14.02`
+has major 14. The stage bits are cleared on writes. The local SAM state,
+entity updates and retry checks always use logical OFF (`0x05`).
+
+The adapter requests `0104` once before normal fast polling if the identity
+is missing and the target is available. Later slow polls refresh it. If the
+identity is unavailable, check the OFF log line and confirm the result at
+the wall. The default command can leave a 4.74 system heating. InfinitESP
+never tries both codes in sequence because `0x04` can request Heat on
+another controller. The experimental `heat_pump` command is refused unless
+the firmware matches the second row.
+
+**Evidence.** The [Heil Ion field test](ion-syst0101cw.md#testing-off)
+confirmed the command and reply on 4.74 with a fixed encoding. Automatic
+selection passed host tests. A second 4.74 system running this change
+registered the default SAM and accepted setpoint writes. Live OFF with
+the automatic selector remains untested. SAM registration is unchanged.
+
 ## Covers
 
 Damper cover, one per zone. `zone` required. `on_change` trigger fires with the new

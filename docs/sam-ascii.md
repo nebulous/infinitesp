@@ -77,7 +77,8 @@ Append `!` and a value to set parameters. Write commands need SAM emulation
 change no state.
 
 ```
-MODE!COOL           # Set system mode (HEAT/COOL/AUTO/OFF; EHEAT/HEATPUMP need experimental_heat_source_modes and NAK otherwise)
+MODE!COOL           # HEAT/COOL/AUTO/OFF. EHEAT/HEATPUMP require experimental_heat_source_modes
+MODE!OFF            # Wire value depends on the wall firmware. HEATPUMP also requires known OFF=0x05
 ZONE!2               # Set displayed zone (1-8; ACKed on every tstat tested, adopted by older UI-family controls)
 TIME!08:10A         # Set the wall control's clock (12-hour, leading zeros)
 TIME!2026-10-02T20:15  # ...or a full local date/time (InfinitESP extension; sets the day too)

@@ -346,7 +346,7 @@ void SamAsciiComponent::process_line_(const std::string &line) {
         respond_nak_(prefix, "VAL");
         return;
       }
-      parent_->set_system_mode(new_mode);
+      if (!parent_->set_system_mode(new_mode)) { respond_nak_(prefix, "VAL"); return; }
       respond_(prefix, "ACK");
       return;
     }

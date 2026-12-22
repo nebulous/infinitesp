@@ -255,13 +255,9 @@ static const uint8_t CHANGE_COOL = 0x08;
 static const uint8_t CHANGE_MODE = 0x10;
 static const uint8_t CHANGE_OVERRIDE = 0x80;
 
-// System modes (stagmode low nibble; heat sources per infinitive's decode,
-// live-verified 2026-09-09/10). 0 = heat with the configured source (furnace
-// on gas gear), 3 = electric-only (fan-coil aux), 4 = heat-pump-only
-// (dual-fuel). Writing 3/4 on gear lacking the source: the thermostat ACKs
-// and normalizes to system heat. 5 = off and fanonly (shared; the blower
-// command IDU 0305 distinguishes them). Nibble 4 is never served on reads by
-// our AC-only rig; read paths render it as heat_pump.
+// Logical modes and thermostat readback. OFF and fan-only both report 5.
+// Some Touch releases use 4 to request OFF. Translate only on the wire.
+// Modes 3 and 4 as heat-source requests are experimental (issue #18).
 static const uint8_t SYSMODE_HEAT = 0;
 static const uint8_t SYSMODE_COOL = 1;
 static const uint8_t SYSMODE_AUTO = 2;
@@ -803,7 +799,7 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   bool command_setpoint_half(uint8_t zone, bool is_heat, float target_c);
   void set_zone_fan(uint8_t zone, uint8_t fan_mode);
   void set_zone_hold(uint8_t zone, uint16_t duration_minutes, const char *source);
-  void set_system_mode(uint8_t mode);
+  bool set_system_mode(uint8_t mode);
   // Sets SAM 3B02 byte 28 (which zone the wall unit displays). ACKed by every
   // tstat tested; adoption is generation-dependent (UIZ/UID family yes, newer
   // ITC touch units ignore it). Issue #37, verified 2026-09-20.
@@ -1398,7 +1394,8 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   // Coupling: RETRANSMIT_DELAY_MS must stay <= PENDING_SETPOINT_WINDOW_MS/2
   // (InfinitESPClimate) so a retry always lands inside the newest change's
   // overlay window and cannot cause UI snapback.
-  void send_write_frame_(uint8_t dst, uint8_t dst_bus, const std::vector<uint8_t> &payload);
+  void send_write_frame_(uint8_t dst, uint8_t dst_bus, const std::vector<uint8_t> &payload,
+                         uint8_t requested_mode = 0xFF);
   void send_reply_(uint8_t dst, uint8_t dst_bus, uint8_t src, uint8_t src_bus, const std::vector<uint8_t> &payload);
   void send_exception_(uint8_t dst, uint8_t dst_bus, uint8_t src, uint8_t src_bus, uint8_t table, uint8_t row, uint8_t code);
 
@@ -1583,6 +1580,7 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
   uint32_t last_zc_sensor_check_{0};
   uint32_t last_rx_time_{0};
   uint32_t last_poll_time_{0};
+  bool initial_identity_poll_{true};
   uint8_t poll_index_{0};
   uint8_t slow_poll_index_{0};
   uint32_t last_slow_poll_time_{0};
@@ -1716,6 +1714,7 @@ class InfinitESPComponent : public Component, public uart::UARTDevice {
     uint32_t fire_ms;
     uint8_t attempts_left;
     bool sent = false;
+    uint8_t requested_mode = 0xFF;  // Logical 3B02 mode for verification, 0xFF for other writes.
   };
   std::deque<PendingRetransmit> pending_retransmits_;
 

@@ -77,6 +77,8 @@ InfinitESP registers as address `0x92`, the same address used by physical SAM mo
 
 > **Recommissioning is required when emulating a SAM or zone controller.** The thermostat does not recognize a newly emulated device until you run its commissioning process. This is the same dealer setup performed after installing physical hardware: the thermostat scans the bus, registers the device, and (for a zone controller) defines its zones. Run it from the thermostat's advanced setup menu. Until commissioning completes, the thermostat ignores the emulated device.
 
+InfinitESP selects the [OFF command](docs/entity-reference.md#off-by-wall-firmware) from the wall control’s software revision. No brand setting is required. Two Heil Ion SYST0101CW controls returned blank SAM data on 4.79 and registered the SAM during the 4.74 update restart. See the [field report](docs/ion-syst0101cw.md) for the discovery checks and shutdown test.
+
 ## Quick Start
 
 ### 1. Prerequisites
@@ -452,7 +454,7 @@ select:
 
 Setting the displayed zone sends the same write a real SAM01 makes for `S1ZONE!`. Whether the wall control switches is generation-dependent: older UIZ/UID controls adopt it, newer ITC touch controls ACK and revert. Details: [entity reference](docs/entity-reference.md#select-types).
 
-**Heat-source control is not on the bus.** The `heat_source` text sensor reports what the system is running, but no bus path sets it: the selection lives in the thermostat (wall or Carrier app). The `emergency_heat` / `heat_pump` select options are hidden unless `experimental_heat_source_modes` is set on the hub, and on Next Gen Infinity thermostats the `heat_pump` write has been observed turning the system off mid-call. Treat them as protocol experiments, not control. Details: [entity reference](docs/entity-reference.md#select-types).
+**Heat-source control is not on the bus.** The `heat_source` text sensor reports what the system is running, but no bus path sets it: the selection lives in the thermostat (wall or Carrier app). The `emergency_heat` / `heat_pump` select options are hidden unless `experimental_heat_source_modes` is set on the hub, and on Next Gen Infinity thermostats the `heat_pump` write has been observed turning the system off mid-call. InfinitESP refuses experimental `heat_pump` writes when `0x04` means OFF or the firmware is unknown. See the [entity reference](docs/entity-reference.md#select-types).
 
 ### Text Sensors
 
